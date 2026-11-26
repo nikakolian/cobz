@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "description": "Boundary validation limits, structured error codes and execution modes for cobz content tooling.",
+  "limits": {
+    "maxFileBytes": 10485760,
+    "maxTitleLength": 120,
+    "maxBodyChars": 2000000,
+    "maxFrontMatterBytes": 65536,
+    "maxFrontMatterLines": 500,
+    "maxProblemsInReport": 1000,
+    "maxErrorContextChars": 200
+  },
+  "encoding": {
+    "default": "utf8",
+    "rejectInvalidUtf8": true,
+    "rejectEmptyFile": true,
+    "rejectWhitespaceOnlyFile": true,
+    "rejectNullBytes": true,
+    "allowedBom": true
+  },
+  "frontMatter": {
+    "delimiter": "---",
+    "requireDelimiters": true,
+    "requireClosingDelimiter": true,
+    "allowComments": true,
+    "strictScalarTypes": true
+  },
+  "paths": {
+    "allowAbsolute": false,
+    "allowParentTraversal": false,
+    "allowBackslashes": false,
+    "allowNullBytes": false,
+    "allowSymlinkEscape": false,
+    "maxRelativePathLength": 512,
+    "expectedExtensions": [".md"]
+  },
+  "ids": {
+    "pattern": "^doc-[0-9a-f]{12}$",
+    "checkDuplicates": true,
+    "checkManifestConsistency": true
+  },
+  "modes": {
+    "default": "fail-fast",
+    "fail-fast": "Abort on the first structured error; still emit a report with that single error.",
+    "continue-on-error": "Collect every structured error, skip affected documents, and emit a full report."
+  },
+  "errorCodes": {
+    "E_FILE_READ": "File is missing, unreadable, or not a regular file.",
+    "E_FILE_TOO_LARGE": "File exceeds the configured maximum byte size.",
+    "E_EMPTY_FILE": "File is empty or contains only whitespace.",
+    "E_INVALID_ENCODING": "File bytes are not valid UTF-8 or contain forbidden NUL bytes.",
+    "E_PATH_UNSAFE": "Path is absolute, traverses outside root, or contains forbidden segments.",
+    "E_PATH_ESCAPE": "Resolved path escapes the configured root (including symlink targets).",
+    "E_UNSUPPORTED_EXTENSION": "Filename extension is not in the allowed set.",
+    "E_FRONTMATTER_MISSING": "Document has no YAML front matter block.",
+    "E_FRONTMATTER_UNCLOSED": "Front matter opening delimiter has no matching closing delimiter.",
+    "E_FRONTMATTER_SYNTAX": "Front matter line cannot be parsed as a key/value or list item.",
+    "E_SCHEMA_INVALID": "Front matter fails JSON Schema validation.",
+    "E_SCHEMA_LOAD": "Schema or rules configuration cannot be loaded or parsed.",
+    "E_DUPLICATE_ID": "Two documents share the same stable ID.",
+    "E_DUPLICATE_PATH": "Two documents share the same relative path.",
+    "E_ID_MISMATCH": "Document ID does not match the manifest or stable-ID derivation.",
+    "E_HASH_MISMATCH": "Document digest does not match the manifest digest.",
+    "E_MANIFEST_INVALID": "Manifest structure or required fields are invalid.",
+    "E_BODY_DIRTY": "Markdown body contains characters or whitespace that cleaning would change.",
+    "E_INVALID_ARGUMENT": "Caller supplied an invalid argument or option."
+  }
+}

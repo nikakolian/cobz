@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "description": "High-risk expression lexicon, rule weights, quality gate thresholds and review-queue policy for cobz. Analysis is read-only: original document facts are never rewritten.",
+  "normalization": {
+    "stripInvisible": true,
+    "stripCombiningMarks": true,
+    "foldFullWidth": true,
+    "foldMathematicalAlphanumerics": true,
+    "lowercase": true,
+    "collapseWhitespace": true
+  },
+  "categories": [
+    {
+      "id": "return_promise",
+      "label": "收益承诺",
+      "severity": "high",
+      "weight": 3,
+      "keywords": [
+        "必赢", "必中", "两期必中", "2期必中", "稳赢", "稳赚", "包赚", "包赔",
+        "包赚包赔", "稳赚不赔", "只赚不赔", "高胜率", "胜率98%", "月入过万",
+        "轻松上岸", "回血", "翻盘", "暴利", "翻倍", "致富", "稳赚计划", "保本"
+      ],
+      "patterns": [
+        "\\d+\\s*期\\s*必中",
+        "胜率\\s*\\d{2,3}\\s*%",
+        "月入\\s*[过超]?\\s*万",
+        "包赚|包赔|稳赚|稳赢|必赢",
+        "轻松\\s*上岸|带你\\s*回本"
+      ]
+    },
+    {
+      "id": "mentor_guidance",
+      "label": "带单指导",
+      "severity": "high",
+      "weight": 3,
+      "keywords": [
+        "带赚", "带单", "导师", "老师", "金牌导师", "导师计划", "一对一",
+        "精准技巧", "带你", "带赚计划", "走势答案", "预测软件", "计划软件",
+        "内部计划", "免费技巧", "包赔计划", "指导", "教学带"
+      ],
+      "patterns": [
+        "导师.{0,8}(带|赚|计划|指导|一对一)",
+        "老师.{0,8}(一对一|带|指导|服务)",
+        "带你.{0,8}(赚|回本|上岸|翻盘)",
+        "一对一.{0,6}(服务|指导|带)"
+      ]
+    },
+    {
+      "id": "platform_promotion",
+      "label": "平台推广",
+      "severity": "high",
+      "weight": 3,
+      "keywords": [
+        "信誉平台", "最有实力平台", "官网", "点击开户", "点击注册", "开户",
+        "注册即可", "app下载", "官方正版", "welcome", "大发", "快3", "快三",
+        "投注", "赔率", "充值", "返利", "代理", "返佣", "存款3送", "首存",
+        "二存", "网址复制浏览器打开", "平台首页", "彩金", "彩票", "大小单双"
+      ],
+      "patterns": [
+        "(https?://|www\\.)",
+        "官网\\s*[:：]",
+        "点击\\s*(开户|注册)",
+        "存款\\s*\\d+\\s*送",
+        "首存.{0,10}(送|领|返)",
+        "返佣.{0,8}\\d+\\s*%",
+        "欢迎.{0,8}(彩票|平台|登录)"
+      ]
+    },
+    {
+      "id": "inducement_funnel",
+      "label": "诱导引流",
+      "severity": "medium",
+      "weight": 2,
+      "keywords": [
+        "微聊好友", "加微信", "联系客服", "私聊", "免费领", "内部资料",
+        "领取福利", "新客专属", "一对一为您服务", "别再骗自己", "差一点就能翻身",
+        "共同迈向致富", "优惠", "专属入口"
+      ],
+      "patterns": [
+        "(点击|复制).{0,10}(打开|注册|开户|领取)",
+        "【微聊好友】",
+        "新客专属.{0,12}(存款|首存|送)"
+      ]
+    },
+    {
+      "id": "risk_warning",
+      "label": "风险警示",
+      "severity": "info",
+      "weight": 0,
+      "keywords": [
+        "风险提示", "被骗", "骗局", "黑平台", "举报", "曝光", "警示",
+        "防骗", "赌博吗", "违法", "谨慎"
+      ],
+      "patterns": [
+        "风险\\s*(提示|警示|警告)",
+        "(警惕|谨防).{0,8}(骗局|诈骗|平台)"
+      ]
+    }
+  ],
+  "classification": {
+    "maxLabels": 6,
+    "maxEvidencePerCategory": 5,
+    "maxEvidenceTotal": 24,
+    "levels": {
+      "high": 8,
+      "medium": 4
+    },
+    "reviewScoreThreshold": 8,
+    "reviewCategories": ["return_promise", "mentor_guidance", "platform_promotion"]
+  },
+  "qualityGate": {
+    "missingSource": {
+      "enabled": true,
+      "code": "QG_MISSING_SOURCE",
+      "severity": "medium",
+      "indicators": ["", "未知来源", "未分类来源", "N/A", "null"]
+    },
+    "inducementTitle": {
+      "enabled": true,
+      "code": "QG_INDUCEMENT_TITLE",
+      "severity": "high",
+      "maxTitleLength": 120,
+      "keywords": [
+        "必赢", "必中", "稳赢", "稳赚", "包赚", "包赔", "带赚", "带回本",
+        "导师带", "月入过万", "回血", "上岸", "首存", "送彩金", "免费领",
+        "点击注册", "点击开户", "最精准", "最厉害"
+      ],
+      "patterns": [
+        "(两期|\\d+\\s*期)\\s*必中",
+        "胜率\\s*\\d{2,3}\\s*%",
+        "存款\\s*\\d+\\s*送",
+        "官网\\s*[:：]",
+        "点击\\s*(注册|开户)",
+        "存款\\s*\\d+\\s*送|返佣\\s*\\d+\\s*%"
+      ]
+    },
+    "duplicateContent": {
+      "enabled": true,
+      "code": "QG_DUPLICATE_CONTENT",
+      "severity": "high",
+      "minBodyChars": 120,
+      "shingleSize": 5,
+      "nearDuplicateThreshold": 0.9,
+      "minSharedShingles": 3,
+      "maxComparisonsPerDocument": 400,
+      "stripMarkup": true,
+      "boilerplatePatterns": [
+        "^更新时间[:：]",
+        "^【[^】]{2,12}\\s+[A-Za-z]{2,10}\\s+[^】]{2,12}】$"
+      ]
+    },
+    "bodyIntegrity": {
+      "enabled": true,
+      "code": "QG_THIN_CONTENT",
+      "severity": "medium",
+      "minBodyChars": 40
+    },
+    "frontMatterIntegrity": {
+      "enabled": true,
+      "code": "QG_FRONTMATTER_INVALID",
+      "severity": "high"
+    }
+  },
+  "review": {
+    "maxItems": 500,
+    "priorityRules": {
+      "P1": {
+        "codes": ["QG_DUPLICATE_CONTENT", "QG_INDUCEMENT_TITLE", "QG_FRONTMATTER_INVALID"],
+        "minScore": 12
+      },
+      "P2": {
+        "codes": ["QG_MISSING_SOURCE", "QG_THIN_CONTENT"],
+        "minScore": 8
+      }
+    },
+    "defaultPriority": "P3"
+  }
+}
