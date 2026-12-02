@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Boundary validation limits, structured error codes and execution modes for cobz content tooling.",
+  "description": "Boundary validation limits, structured error codes and execution modes for markdown-risk-gate content tooling.",
   "limits": {
     "maxFileBytes": 10485760,
     "maxTitleLength": 120,
@@ -8,7 +8,8 @@
     "maxFrontMatterBytes": 65536,
     "maxFrontMatterLines": 500,
     "maxProblemsInReport": 1000,
-    "maxErrorContextChars": 200
+    "maxErrorContextChars": 200,
+    "maxTabWidth": 8
   },
   "encoding": {
     "default": "utf8",
@@ -18,12 +19,31 @@
     "rejectNullBytes": true,
     "allowedBom": true
   },
+  "cleaning": {
+    "stripBom": true,
+    "stripPrivateUseArea": true,
+    "stripZeroWidth": true,
+    "stripSoftHyphen": true,
+    "stripControlChars": true,
+    "normalizeLineEndings": "LF",
+    "expandTabs": false,
+    "tabWidth": 4,
+    "trimLineEnds": true,
+    "collapseBlankLines": true,
+    "ensureSingleTrailingNewline": true
+  },
   "frontMatter": {
     "delimiter": "---",
     "requireDelimiters": true,
     "requireClosingDelimiter": true,
     "allowComments": true,
-    "strictScalarTypes": true
+    "strictScalarTypes": true,
+    "allowDuplicateKeys": false,
+    "allowSingleQuotedScalars": true,
+    "allowDoubleQuotedScalars": true,
+    "allowedScalarKinds": ["string", "boolean", "integer", "null", "array"],
+    "arrayIndentSpaces": 2,
+    "keyPattern": "^[A-Za-z_][A-Za-z0-9_]*$"
   },
   "paths": {
     "allowAbsolute": false,
@@ -32,12 +52,22 @@
     "allowNullBytes": false,
     "allowSymlinkEscape": false,
     "maxRelativePathLength": 512,
-    "expectedExtensions": [".md"]
+    "expectedExtensions": [".md"],
+    "forbiddenSegments": [".", ".."]
   },
   "ids": {
     "pattern": "^doc-[0-9a-f]{12}$",
     "checkDuplicates": true,
     "checkManifestConsistency": true
+  },
+  "manifest": {
+    "schemaVersion": 1,
+    "digestAlgorithm": "sha256",
+    "requireManifestDigest": true,
+    "requireRollbackPlan": true,
+    "verifyDigestsOnRollback": true,
+    "relativePathPattern": "^content/(undated|(19|20)[0-9]{2})/doc-[0-9a-f]{12}\\.md$",
+    "integrityFields": ["id", "originalName", "normalizedName", "relativePath", "sha256", "sizeBytes"]
   },
   "modes": {
     "default": "fail-fast",

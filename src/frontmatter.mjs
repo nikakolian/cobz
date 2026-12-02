@@ -10,12 +10,14 @@ import { ERROR_CODES, ValidationError } from './errors/index.mjs';
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_RULES_PATH = path.resolve(SRC_DIR, '../config/content-rules.json');
 const DEFAULT_SCHEMA_PATH = path.resolve(SRC_DIR, '../schemas/content.schema.json');
+const DEFAULT_VALIDATION_PATH = path.resolve(SRC_DIR, '../config/validation.json');
 
 const BOM = /\uFEFF/g;
 const PUA = /[\uE000-\uF8FF]/g;
 const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF\uE000-\uF8FF]/g;
 const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 const DELIMITER = '---';
+const MAX_TAB_WIDTH = 8;
 
 /** Load and validate the content rules configuration. */
 export function loadRules(rulesPath = DEFAULT_RULES_PATH) {
@@ -53,6 +55,42 @@ export function loadSchema(schemaPath = DEFAULT_SCHEMA_PATH) {
     });
   }
   return schema;
+}
+
+/** Load boundary limits and front matter parsing options from config/validation.json. */
+export function loadValidationConfig(configPath = DEFAULT_VALIDATION_PATH) {
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  } catch (error) {
+    throw new ValidationError(ERROR_CODES.SCHEMA_LOAD, `failed to load validation config: ${error.message}`, {
+      relativePath: configPath,
+      cause: error,
+    });
+  }
+  if (!config || typeof config !== 'object' || !config.limits || !config.frontMatter) {
+    throw new ValidationError(ERROR_CODES.SCHEMA_LOAD, 'invalid validation config: missing required sections', {
+      relativePath: configPath,
+    });
+  }
+  return config;
+}
+
+/** Expand leading tabs to spaces so indentation checking and cleaning are deterministic. */
+export function expandTabs(text, tabWidth = 4) {
+  if (typeof text !== 'string') {
+    throw new TypeError('text must be a string');
+  }
+  if (!Number.isInteger(tabWidth) || tabWidth < 1 || tabWidth > MAX_TAB_WIDTH) {
+    throw new RangeError('tabWidth must be an integer between 1 and 8');
+  }
+  return text.replace(/\t/g, (_, offset, source) => {
+    let column = 0;
+    for (let i = 0; i < offset; i += 1) {
+      column = source[i] === '\t' ? column + tabWidth - (column % tabWidth) : column + 1;
+    }
+    return ' '.repeat(tabWidth - (column % tabWidth));
+  });
 }
 
 /**
@@ -218,6 +256,9 @@ export function formatFrontMatter(metadata) {
   const lines = [DELIMITER];
   for (const [key, value] of Object.entries(metadata)) {
     if (value === undefined) continue;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+      throw new Error(`invalid front matter key: ${key}`);
+    }
     if (Array.isArray(value)) {
       if (value.length === 0) {
         lines.push(`${key}: []`);
@@ -233,8 +274,63 @@ export function formatFrontMatter(metadata) {
   return `${lines.join('\n')}\n`;
 }
 
-/** Split an existing document into parsed front matter object and remaining body. */
-export function parseFrontMatter(text) {
+/**
+ * Decode a YAML double-quoted scalar, rejecting unknown escape sequences,
+ * unescaped control characters and unterminated quotes.
+ */
+function decodeQuotedScalar(raw, lineNumber) {
+  let value = '';
+  for (let i = 1; i < raw.length - 1; i += 1) {
+    const ch = raw[i];
+    if (ch === '\\') {
+      const next = raw[i + 1];
+      const escapes = { n: '\n', r: '\r', t: '\t', '\\': '\\', '"': '"', '/': '/' };
+      if (!(next in escapes)) {
+        throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: invalid YAML escape "\\${next ?? ''}"`);
+      }
+      value += escapes[next];
+      i += 1;
+    } else if (ch === '"') {
+      throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: unescaped quote in scalar`);
+    } else if (ch < ' ' && ch !== '\t') {
+      throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: control character in scalar`);
+    } else {
+      value += ch;
+    }
+  }
+  return value;
+}
+
+function parseYamlScalar(raw, lineNumber) {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  if (raw === '[]') return [];
+  if (raw.startsWith('"')) {
+    if (!raw.endsWith('"') || raw.length < 2) {
+      throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: unterminated double-quoted scalar`);
+    }
+    return decodeQuotedScalar(raw, lineNumber);
+  }
+  if (raw.startsWith("'")) {
+    if (!raw.endsWith("'") || raw.length < 2) {
+      throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: unterminated single-quoted scalar`);
+    }
+    return raw.slice(1, -1).replace(/''/g, "'");
+  }
+  if (/^[+-]?\d+$/.test(raw)) {
+    const num = Number(raw);
+    if (Number.isSafeInteger(num)) return num;
+  }
+  if (raw === 'null' || raw === '~') return null;
+  return raw;
+}
+
+/**
+ * Split an existing document into parsed front matter object and remaining body.
+ * Throws ValidationError (E_FRONTMATTER_UNCLOSED / E_FRONTMATTER_SYNTAX) when a
+ * front matter block is present but malformed, so bad YAML is never silently ignored.
+ */
+export function parseFrontMatter(text, options = {}) {
   const source = typeof text === 'string' ? text : '';
   if (!source.startsWith(`${DELIMITER}\n`)) {
     return { metadata: null, body: source };
