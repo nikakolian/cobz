@@ -7,18 +7,38 @@ import path from 'node:path';
 
 export const SCHEMA_VERSION = 1;
 export const ID_ALGORITHM = 'sha256(normalizedFilename).slice(0,12)';
-export const NORMALIZATION_RULES = ['strip U+FEFF (BOM)', 'strip U+E000-U+F8FF (Private Use Area)'];
+export const NORMALIZATION_RULES = [
+  'strip U+FEFF (BOM)',
+  'strip U+E000-U+F8FF (Private Use Area)',
+  'strip zero-width and soft-hyphen characters',
+  'strip C0/C1 control characters',
+  'normalize CRLF/CR to LF',
+  'collapse blank runs and trim trailing whitespace',
+];
 export const UNDATED_BUCKET = 'undated';
+export const DIGEST_ALGORITHM = 'sha256';
+export const MANIFEST_FINGERPRINT_FIELDS = ['id', 'originalName', 'normalizedName', 'relativePath', 'sha256', 'sizeBytes'];
 
 const BOM = /\uFEFF/g;
 const PUA = /[\uE000-\uF8FF]/g;
+const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF\uE000-\uF8FF]/g;
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+const ID_PATTERN = /^doc-[0-9a-f]{12}$/;
+const SHA_PATTERN = /^[0-9a-f]{64}$/;
+const YEAR_PATTERN = /^(19|20)\d{2}$/;
+const FORBIDDEN_SEGMENTS = new Set(['.', '..', '']);
 
-/** Normalize a filename so invisible BOM/PUA characters cannot split identity. */
+/** Normalize a filename so invisible BOM/PUA/control characters cannot split identity. */
 export function normalizeFilename(name) {
   if (typeof name !== 'string' || name.length === 0) {
     throw new TypeError('filename must be a non-empty string');
   }
-  return name.replace(BOM, '').replace(PUA, '').trim();
+  return name
+    .replace(BOM, '')
+    .replace(PUA, '')
+    .replace(INVISIBLE, '')
+    .replace(CONTROL_CHARS, '')
+    .trim();
 }
 
 /** Deterministic, collision-resistant stable ID derived from the normalized filename. */
@@ -39,11 +59,40 @@ export function hashBytes(bytes) {
   if (!Buffer.isBuffer(bytes) && !(bytes instanceof Uint8Array)) {
     throw new TypeError('hashBytes expects Buffer or Uint8Array');
   }
-  return createHash('sha256').update(bytes).digest('hex');
+  return createHash(DIGEST_ALGORITHM).update(bytes).digest('hex');
+}
+
+/** Compute a canonical SHA-256 digest over the ordered manifest document descriptors. */
+export function computeManifestDigest(documents) {
+  if (!Array.isArray(documents)) {
+    throw new TypeError('documents must be an array');
+  }
+  const canonical = documents.map((doc) => MANIFEST_FINGERPRINT_FIELDS.map((field) => (
+    Array.isArray(doc?.[field]) ? doc[field].join(',') : String(doc?.[field] ?? '')
+  )).join('|')).join('\n');
+  return hashBytes(Buffer.from(canonical, 'utf8'));
+}
+
+/** Check that a POSIX relative path is safe to use inside a content root. */
+export function isSafeRelativePath(relativePath, maxLength = 512) {
+  if (typeof relativePath !== 'string' || relativePath.length === 0 || relativePath.length > maxLength) {
+    return false;
+  }
+  if (relativePath.includes('\0') || relativePath.includes('\\') || path.posix.isAbsolute(relativePath)) {
+    return false;
+  }
+  if (/^[A-Za-z]:/.test(relativePath)) return false;
+  return relativePath.split('/').every((segment) => !FORBIDDEN_SEGMENTS.has(segment));
 }
 
 /** Build a manifest entry from a source filename and its raw bytes. */
 export function createEntry(originalName, bytes) {
+  if (typeof originalName !== 'string' || originalName.length === 0) {
+    throw new TypeError('originalName must be a non-empty string');
+  }
+  if (!Buffer.isBuffer(bytes) && !(bytes instanceof Uint8Array)) {
+    throw new TypeError('bytes must be a Buffer or Uint8Array');
+  }
   const normalizedName = normalizeFilename(originalName);
   if (!normalizedName.toLowerCase().endsWith('.md')) {
     throw new Error(`unsupported file type (expected .md): ${originalName}`);
@@ -71,6 +120,9 @@ export function createManifest(records, options = {}) {
     throw new TypeError('records must be an array');
   }
   const contentRoot = options.contentRoot ?? 'content';
+  if (!isSafeRelativePath(contentRoot)) {
+    throw new Error(`unsafe contentRoot: ${contentRoot}`);
+  }
   const documents = [];
   const seenIds = new Map();
   const seenNames = new Map();

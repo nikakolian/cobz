@@ -423,7 +423,7 @@ export function parseFrontMatter(text, options = {}) {
   if (currentArrayKey && !sawArrayItems && metadata[currentArrayKey].length === 0) {
     // A key with no items is a valid empty list (equivalent to []).
   }
-  return raw;
+  return { metadata, body };
 }
 
 /**
@@ -503,7 +503,6 @@ export function validateFrontMatter(metadata, schema = loadSchema()) {
 export function normalizeDocument(rawText, context, options = {}) {
   const rules = options.rules ?? loadRules();
   const schema = options.schema ?? loadSchema();
-  const cleanedBody = cleanMarkdown(rawText);
   const metadata = extractMetadata(context.normalizedName, {
     id: context.id,
     year: context.year,
@@ -516,6 +515,23 @@ export function normalizeDocument(rawText, context, options = {}) {
   if (errors.length > 0) {
     throw new Error(`front matter schema validation failed: ${errors.join('; ')}`);
   }
+
+  // If the document already carries equivalent, schema-valid front matter, clean only the body
+  // so normalization is idempotent and never rewrites its own generated YAML block.
+  let existing = null;
+  try {
+    existing = parseFrontMatter(rawText, options);
+  } catch {
+    existing = null;
+  }
+  if (existing?.metadata && validateFrontMatter(existing.metadata, schema).length === 0
+      && JSON.stringify(existing.metadata) === JSON.stringify(metadata)) {
+    const cleanedBody = cleanMarkdown(existing.body);
+    const content = `${formatFrontMatter(metadata)}${cleanedBody}`;
+    return { content, metadata, errors, changed: content !== rawText };
+  }
+
+  const cleanedBody = cleanMarkdown(rawText);
   const content = `${formatFrontMatter(metadata)}${cleanedBody}`;
   return {
     content,
