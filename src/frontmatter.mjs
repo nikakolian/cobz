@@ -332,51 +332,96 @@ function parseYamlScalar(raw, lineNumber) {
  */
 export function parseFrontMatter(text, options = {}) {
   const source = typeof text === 'string' ? text : '';
-  if (!source.startsWith(`${DELIMITER}\n`)) {
+  const config = options.config ?? loadValidationConfig();
+  const delimiter = config.frontMatter.delimiter ?? DELIMITER;
+  const allowComments = config.frontMatter.allowComments !== false;
+  const maxBytes = config.limits.maxFrontMatterBytes ?? 65536;
+  const maxLines = config.limits.maxFrontMatterLines ?? 500;
+  const cleaned = source.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const open = `${delimiter}\n`;
+  if (!cleaned.startsWith(open)) {
     return { metadata: null, body: source };
   }
-  const end = source.indexOf(`\n${DELIMITER}\n`, DELIMITER.length + 1);
+  const end = cleaned.indexOf(`\n${delimiter}\n`, delimiter.length + 1);
   if (end === -1) {
-    return { metadata: null, body: source };
+    if (cleaned === `${delimiter}\n${delimiter}` || cleaned === `${delimiter}\n${delimiter}\n`) {
+      return { metadata: {}, body: '' };
+    }
+    throw new ValidationError(ERROR_CODES.FRONTMATTER_UNCLOSED, 'front matter opening delimiter has no matching closing delimiter', {
+      ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+    });
   }
-  const block = source.slice(DELIMITER.length + 1, end);
-  const rest = source.slice(end + DELIMITER.length + 2);
-  const body = rest.startsWith('\n') ? rest.slice(1) : rest;
+  const block = cleaned.slice(delimiter.length + 1, end);
+  if (Buffer.byteLength(block, 'utf8') > maxBytes) {
+    throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, 'front matter block exceeds maximum byte size', {
+      ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+    });
+  }
+  const blockLines = block.split('\n');
+  if (blockLines.length > maxLines) {
+    throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, 'front matter block exceeds maximum line count', {
+      ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+    });
+  }
+  const body = cleaned.slice(end + delimiter.length + 2);
   const metadata = {};
   let currentArrayKey = null;
+  let sawArrayItems = false;
 
-  for (const rawLine of block.split('\n')) {
+  for (const [index, rawLine] of blockLines.entries()) {
+    const lineNumber = index + 2;
     const line = rawLine.trimEnd();
-    if (line === '' || line.startsWith('#')) continue;
-    const itemMatch = /^  - (.*)$/.exec(line);
-    if (itemMatch && currentArrayKey) {
-      metadata[currentArrayKey].push(parseYamlScalar(itemMatch[1]));
+    if (line === '' || (allowComments && line.startsWith('#'))) continue;
+    if (/^\s+-\s+/.test(line)) {
+      if (!currentArrayKey) {
+        throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: list item outside array field`, {
+          ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+        });
+      }
+      const itemMatch = /^  - (.+)$/.exec(line);
+      if (!itemMatch) {
+        throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: invalid list item indentation`, {
+          ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+        });
+      }
+      const item = parseYamlScalar(itemMatch[1], lineNumber);
+      if (Array.isArray(item) || item === null || typeof item === 'object') {
+        throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: invalid list item value`, {
+          ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+        });
+      }
+      metadata[currentArrayKey].push(item);
+      sawArrayItems = true;
       continue;
     }
     currentArrayKey = null;
-    const pairMatch = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/.exec(line);
-    if (!pairMatch) continue;
-    const [, key, rawValue] = pairMatch;
+    const pairMatch = /^([A-Za-z_][A-Za-z0-9_]*):(?:\s+(.*)|\s*)$/.exec(line);
+    if (!pairMatch) {
+      throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: malformed front matter line: ${line.slice(0, 80)}`, {
+        ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+      });
+    }
+    const [, key, rawValue = ''] = pairMatch;
+    if (Object.hasOwn(metadata, key)) {
+      throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: duplicate key "${key}"`, {
+        ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+      });
+    }
     if (rawValue === '' || rawValue === '[]') {
       metadata[key] = [];
       currentArrayKey = key;
+      sawArrayItems = false;
     } else {
-      metadata[key] = parseYamlScalar(rawValue);
+      metadata[key] = parseYamlScalar(rawValue, lineNumber);
+      if (Array.isArray(metadata[key])) {
+        throw new ValidationError(ERROR_CODES.FRONTMATTER_SYNTAX, `line ${lineNumber}: empty array must use []`, {
+          ...(options.relativePath ? { relativePath: options.relativePath } : {}),
+        });
+      }
     }
   }
-  return { metadata, body };
-}
-
-function parseYamlScalar(raw) {
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
-    return raw.slice(1, -1)
-      .replace(/\\n/g, '\n')
-      .replace(/\\r/g, '\r')
-      .replace(/\\t/g, '\t')
-      .replace(/\\"/g, '"')
-      .replace(/\\\\/g, '\\');
+  if (currentArrayKey && !sawArrayItems && metadata[currentArrayKey].length === 0) {
+    // A key with no items is a valid empty list (equivalent to []).
   }
   return raw;
 }
