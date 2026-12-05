@@ -148,10 +148,11 @@ export function createManifest(records, options = {}) {
 
   documents.sort((a, b) => a.originalName.localeCompare(b.originalName, 'zh-Hans-CN'));
 
-  return {
+  const manifest = {
     schemaVersion: SCHEMA_VERSION,
     generatedAt: options.generatedAt ?? new Date().toISOString(),
     idAlgorithm: ID_ALGORITHM,
+    digestAlgorithm: DIGEST_ALGORITHM,
     normalization: NORMALIZATION_RULES,
     documentCount: documents.length,
     documents,
@@ -159,13 +160,29 @@ export function createManifest(records, options = {}) {
       originalToPath: Object.fromEntries(documents.map((d) => [d.originalName, d.relativePath])),
       idToOriginal: Object.fromEntries(documents.map((d) => [d.id, d.originalName])),
     },
+    integrity: {
+      manifestSha256: computeManifestDigest(documents),
+      rollback: {
+        strategy: 'restore-original-names',
+        targetRoot: options.targetRoot ?? '.',
+        verifyDigests: true,
+        steps: documents.map((doc) => ({
+          from: doc.relativePath,
+          to: path.posix.join(options.targetRoot ?? '.', doc.originalName),
+          sha256: doc.sha256,
+        })),
+      },
+    },
   };
+  return manifest;
 }
 
-/** Validate manifest structure, uniqueness and path safety. Returns array of error strings. */
+/** Validate manifest structure, uniqueness, hashes, rollback plan and path safety. Returns array of error strings. */
 export function validateManifest(manifest) {
   const errors = [];
-  if (!manifest || typeof manifest !== 'object') return ['manifest must be an object'];
+  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    return ['manifest must be an object'];
+  }
   if (manifest.schemaVersion !== SCHEMA_VERSION) {
     errors.push(`unsupported schemaVersion: ${String(manifest.schemaVersion)}`);
   }
@@ -175,24 +192,40 @@ export function validateManifest(manifest) {
   if (manifest.documentCount !== manifest.documents.length) {
     errors.push(`documentCount ${manifest.documentCount} != documents.length ${manifest.documents.length}`);
   }
+  if (manifest.digestAlgorithm !== undefined && manifest.digestAlgorithm !== DIGEST_ALGORITHM) {
+    errors.push(`unsupported digestAlgorithm: ${String(manifest.digestAlgorithm)}`);
+  }
   const ids = new Set();
   const names = new Set();
   const paths = new Set();
+  const normalizedNames = new Set();
+
   for (const [index, doc] of manifest.documents.entries()) {
     const prefix = `documents[${index}]`;
-    if (typeof doc.id !== 'string' || !/^doc-[0-9a-f]{12}$/.test(doc.id)) {
+    if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+      errors.push(`${prefix} must be an object`);
+      continue;
+    }
+    if (typeof doc.id !== 'string' || !ID_PATTERN.test(doc.id)) {
       errors.push(`${prefix}.id is invalid`);
     } else if (ids.has(doc.id)) {
       errors.push(`${prefix}.id duplicates ${doc.id}`);
     } else {
       ids.add(doc.id);
     }
-    if (typeof doc.originalName !== 'string' || doc.originalName.length === 0) {
-      errors.push(`${prefix}.originalName must be a non-empty string`);
+    if (typeof doc.originalName !== 'string' || doc.originalName.length === 0
+        || doc.originalName !== doc.originalName.trim()) {
+      errors.push(`${prefix}.originalName must be a non-empty trimmed string`);
     } else if (names.has(doc.originalName)) {
       errors.push(`${prefix}.originalName duplicates ${doc.originalName}`);
     } else {
       names.add(doc.originalName);
+      const normalized = normalizeFilename(doc.originalName);
+      if (normalizedNames.has(normalized)) {
+        errors.push(`${prefix}.originalName collides after normalization: ${normalized}`);
+      } else {
+        normalizedNames.add(normalized);
+      }
     }
     if (typeof doc.relativePath !== 'string' || doc.relativePath.includes('..') || path.isAbsolute(doc.relativePath)) {
       errors.push(`${prefix}.relativePath is unsafe: ${String(doc.relativePath)}`);
