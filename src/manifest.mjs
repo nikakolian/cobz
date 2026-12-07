@@ -227,14 +227,20 @@ export function validateManifest(manifest) {
         normalizedNames.add(normalized);
       }
     }
-    if (typeof doc.relativePath !== 'string' || doc.relativePath.includes('..') || path.isAbsolute(doc.relativePath)) {
+    if (typeof doc.normalizedName !== 'string' || doc.normalizedName !== normalizeFilename(doc.originalName ?? '')) {
+      errors.push(`${prefix}.normalizedName is invalid`);
+    }
+    if (!isSafeRelativePath(doc.relativePath)) {
       errors.push(`${prefix}.relativePath is unsafe: ${String(doc.relativePath)}`);
     } else if (paths.has(doc.relativePath)) {
       errors.push(`${prefix}.relativePath duplicates ${doc.relativePath}`);
     } else {
       paths.add(doc.relativePath);
     }
-    if (typeof doc.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(doc.sha256)) {
+    if (typeof doc.year !== 'string' || (doc.year !== UNDATED_BUCKET && !YEAR_PATTERN.test(doc.year))) {
+      errors.push(`${prefix}.year is invalid`);
+    }
+    if (typeof doc.sha256 !== 'string' || !SHA_PATTERN.test(doc.sha256)) {
       errors.push(`${prefix}.sha256 is invalid`);
     }
     if (!Number.isInteger(doc.sizeBytes) || doc.sizeBytes < 0) {
@@ -243,13 +249,50 @@ export function validateManifest(manifest) {
     if (doc.id && doc.originalName && makeStableId(doc.originalName) !== doc.id) {
       errors.push(`${prefix}.id does not match stable ID of originalName`);
     }
-  }
-  if (manifest.maps) {
-    if (Object.keys(manifest.maps.originalToPath ?? {}).length !== manifest.documents.length) {
-      errors.push('maps.originalToPath does not cover all documents');
+    if (doc.normalizedName && doc.year && doc.id
+        && doc.relativePath !== path.posix.join('content', doc.year, `${doc.id}.md`)) {
+      errors.push(`${prefix}.relativePath does not follow content/<year>/<id>.md convention`);
     }
-    if (Object.keys(manifest.maps.idToOriginal ?? {}).length !== manifest.documents.length) {
+  }
+
+  if (manifest.integrity) {
+    if (typeof manifest.integrity !== 'object' || Array.isArray(manifest.integrity)) {
+      errors.push('integrity must be an object');
+    } else {
+      const expected = computeManifestDigest(manifest.documents);
+      if (manifest.integrity.manifestSha256 !== undefined && manifest.integrity.manifestSha256 !== expected) {
+        errors.push('integrity.manifestSha256 does not match document descriptors');
+      }
+      if (manifest.integrity.rollback !== undefined) {
+        const rollback = manifest.integrity.rollback;
+        if (!rollback || typeof rollback !== 'object' || !Array.isArray(rollback.steps)) {
+          errors.push('integrity.rollback.steps must be an array');
+        } else {
+          try {
+            const expectedSteps = buildRollbackSteps(manifest.documents, rollback.targetRoot ?? '.');
+            if (JSON.stringify(rollback.steps) !== JSON.stringify(expectedSteps)) {
+              errors.push('integrity.rollback.steps do not match manifest documents');
+            }
+          } catch {
+            errors.push('integrity.rollback.targetRoot is unsafe');
+          }
+        }
+      }
+    }
+  }
+
+  if (manifest.maps) {
+    const originalToPath = manifest.maps.originalToPath ?? {};
+    const idToOriginal = manifest.maps.idToOriginal ?? {};
+    if (Object.keys(originalToPath).length !== manifest.documents.length) {
+      errors.push('maps.originalToPath does not cover all documents');
+    } else if (!manifest.documents.every((doc) => originalToPath[doc.originalName] === doc.relativePath)) {
+      errors.push('maps.originalToPath contains stale or mismatched entries');
+    }
+    if (Object.keys(idToOriginal).length !== manifest.documents.length) {
       errors.push('maps.idToOriginal does not cover all documents');
+    } else if (!manifest.documents.every((doc) => idToOriginal[doc.id] === doc.originalName)) {
+      errors.push('maps.idToOriginal contains stale or mismatched entries');
     }
   }
   return errors;
@@ -263,13 +306,20 @@ export function findByOriginalName(manifest, originalName) {
   return manifest.documents.find((doc) => doc.originalName === originalName) ?? null;
 }
 
-/** Build the ordered list of file operations required to roll back to root filenames. */
-export function rollbackPlan(manifest, targetRoot = '.') {
-  const errors = validateManifest(manifest);
-  if (errors.length > 0) throw new Error(`invalid manifest: ${errors.join('; ')}`);
-  return manifest.documents.map((doc) => ({
+function buildRollbackSteps(documents, targetRoot = '.') {
+  if (typeof targetRoot !== 'string' || !isSafeRelativePath(targetRoot)) {
+    throw new Error(`unsafe rollback targetRoot: ${String(targetRoot)}`);
+  }
+  return documents.map((doc) => ({
     from: doc.relativePath,
     to: path.posix.join(targetRoot, doc.originalName),
     sha256: doc.sha256,
   }));
+}
+
+/** Build the ordered list of file operations required to roll back to root filenames. */
+export function rollbackPlan(manifest, targetRoot = (manifest?.integrity?.rollback?.targetRoot ?? '.')) {
+  const errors = validateManifest(manifest);
+  if (errors.length > 0) throw new Error(`invalid manifest: ${errors.join('; ')}`);
+  return buildRollbackSteps(manifest.documents, targetRoot);
 }
