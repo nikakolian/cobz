@@ -10,6 +10,7 @@ import { compilePattern, normalizeText, validateLexicon, loadLexicon } from './l
 
 const MARKUP_RE = /!\[[^\]]*\]\([^)]*\)|\[([^\]]*)\]\([^)]*\)|<[^>]+>|https?:\/\/\S+/giu;
 const TOKEN_RE = /[\p{Script=Han}]|[a-z0-9]+/giu;
+const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
 /** Extract the body text from a parsed document or raw Markdown string. */
 export function extractBody(doc) {
