@@ -15,7 +15,7 @@ const FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 /** Extract the body text from a parsed document or raw Markdown string. */
 export function extractBody(doc) {
   if (typeof doc === 'string') {
-    const match = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(doc);
+    const match = FRONTMATTER_RE.exec(doc);
     return match ? doc.slice(match[0].length) : doc;
   }
   if (!doc || typeof doc !== 'object') return '';
@@ -41,12 +41,18 @@ export function normalizeForComparison(body, cfg = {}) {
   if (typeof body !== 'string') throw new TypeError('body must be a string');
   let text = body;
   if (cfg.stripMarkup !== false) text = text.replace(MARKUP_RE, ' ');
-  text = normalizeText(text, { stripInvisible: true, stripCombiningMarks: true, foldFullWidth: true, foldMathematicalAlphanumerics: true, lowercase: true, collapseWhitespace: true });
+  text = normalizeText(text, {
+    stripInvisible: true,
+    stripCombiningMarks: true,
+    foldFullWidth: true,
+    foldMathematicalAlphanumerics: true,
+    lowercase: true,
+    collapseWhitespace: true,
+  });
   const boilerplate = Array.isArray(cfg.boilerplatePatterns)
     ? cfg.boilerplatePatterns.map((p, i) => compilePattern(p, `boilerplatePatterns[${i}]`))
     : [];
-  const lines = text.split('\n');
-  return lines
+  return text.split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0 && !boilerplate.some((re) => { re.lastIndex = 0; return re.test(line); }))
     .join('\n');
@@ -100,11 +106,12 @@ function checkTitle(title, cfg) {
     findings.push(makeFinding(cfg.code ?? 'QG_INDUCEMENT_TITLE', cfg.severity ?? 'high',
       `title exceeds ${maxLength} characters`, { field: 'title', evidence: [`length=${title.length}`] }));
   }
+  const compiled = compileTitleInducement(cfg);
   const matched = [];
-  for (const keyword of compileTitleInducement(cfg).keywords) {
+  for (const keyword of compiled.keywords) {
     if (normalized.includes(keyword) && !matched.includes(keyword)) matched.push(keyword);
   }
-  for (const regex of compileTitleInducement(cfg).patterns) {
+  for (const regex of compiled.patterns) {
     regex.lastIndex = 0;
     const hit = regex.exec(normalized);
     if (hit) {
@@ -129,7 +136,7 @@ export function buildSimilarityIndex(documents, options = {}) {
   for (const doc of documents) {
     const id = typeof doc.id === 'string' ? doc.id : null;
     const relativePath = doc?.relativePath ?? doc?.relative_path ?? null;
-    if (!id || !relativePath) {
+    if (!id || typeof relativePath !== 'string') {
       throw new Error('duplicate index requires id and relativePath on every document');
     }
     const body = extractBody(doc);
@@ -147,6 +154,27 @@ export function buildSimilarityIndex(documents, options = {}) {
     }
   }
   return { items, byShingle, config: cfg };
+}
+
+/** Rank candidate duplicates for a document using the inverted shingle index. */
+export function findSimilarCandidates(doc, index, options = {}) {
+  if (!index || !index.byShingle) return [];
+  const cfg = options.duplicateContent ?? index.config ?? {};
+  const size = Number.isInteger(cfg.shingleSize) ? cfg.shingleSize : 5;
+  const maxComparisons = Number.isInteger(cfg.maxComparisonsPerDocument) ? cfg.maxComparisonsPerDocument : 400;
+  const id = typeof doc?.id === 'string' ? doc.id : null;
+  const shingles = bodyShingles(extractBody(doc), size, cfg);
+  const counts = new Map();
+  for (const shingle of shingles) {
+    for (const idx of index.byShingle.get(shingle) ?? []) {
+      if (index.items[idx].id === id) continue;
+      counts.set(idx, (counts.get(idx) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+    .slice(0, maxComparisons)
+    .map(([idx]) => index.items[idx]);
 }
 
 /**
@@ -179,15 +207,13 @@ export function evaluateDocument(doc, options = {}) {
   const dup = gate.duplicateContent;
   if (dup && dup.enabled !== false) {
     const minBodyChars = Number.isInteger(dup.minBodyChars) ? dup.minBodyChars : 120;
-    const normalized = normalizeForComparison(body, dup);
-    if (normalized.length >= minBodyChars) {
-      const candidates = options.similarCandidates ?? [];
+    if (normalizeForComparison(body, dup).length >= minBodyChars) {
       const threshold = Number.isFinite(dup.nearDuplicateThreshold) ? dup.nearDuplicateThreshold : 0.9;
       const minShared = Number.isInteger(dup.minSharedShingles) ? dup.minSharedShingles : 3;
       const size = Number.isInteger(dup.shingleSize) ? dup.shingleSize : 5;
       const own = bodyShingles(body, size, dup);
       const ownFingerprint = fingerprintBody(body, dup);
-      for (const candidate of candidates) {
+      for (const candidate of options.similarCandidates ?? []) {
         if (!candidate || candidate.id === id) continue;
         if (candidate.fingerprint && candidate.fingerprint === ownFingerprint) {
           findings.push(makeFinding(dup.code ?? 'QG_DUPLICATE_CONTENT', dup.severity ?? 'high',
@@ -214,9 +240,10 @@ export function evaluateDocument(doc, options = {}) {
   const integrity = gate.bodyIntegrity;
   if (integrity && integrity.enabled !== false) {
     const minChars = Number.isInteger(integrity.minBodyChars) ? integrity.minBodyChars : 40;
-    if (extractBody(doc).trim().length < minChars) {
+    const length = body.trim().length;
+    if (length < minChars) {
       findings.push(makeFinding(integrity.code ?? 'QG_THIN_CONTENT', integrity.severity ?? 'medium',
-        `body shorter than ${minChars} characters`, { field: 'body', evidence: [`length=${extractBody(doc).trim().length}`] }));
+        `body shorter than ${minChars} characters`, { field: 'body', evidence: [`length=${length}`] }));
     }
   }
 
