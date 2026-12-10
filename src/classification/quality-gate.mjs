@@ -248,7 +248,7 @@ export function evaluateDocument(doc, options = {}) {
   }
 
   const fm = gate.frontMatterIntegrity;
-  if (fm && fm.enabled !== false && doc.errors && doc.errors.length > 0) {
+  if (fm && fm.enabled !== false && Array.isArray(doc.errors) && doc.errors.length > 0) {
     findings.push(makeFinding(fm.code ?? 'QG_FRONTMATTER_INVALID', fm.severity ?? 'high',
       'front matter validation failed', { field: 'front_matter', evidence: doc.errors.slice(0, 5) }));
   }
@@ -273,29 +273,14 @@ export function evaluateQualityGate(documents, options = {}) {
   const lexicon = options.lexicon ?? loadLexicon();
   const cfg = validateLexicon(lexicon).qualityGate;
   const dup = cfg.duplicateContent ?? {};
-  const index = buildSimilarityIndex(documents, { duplicateContent: dup });
-  const maxComparisons = Number.isInteger(dup.maxComparisonsPerDocument) ? dup.maxComparisonsPerDocument : 400;
-  const byShingle = index.byShingle;
-  const items = index.items;
+  const index = dup.enabled === false
+    ? { items: [], byShingle: new Map(), config: dup }
+    : buildSimilarityIndex(documents, { duplicateContent: dup });
 
   const results = [];
   for (const doc of documents) {
-    const candidates = [];
-    if (dup.enabled !== false) {
-      const body = extractBody(doc);
-      const shingles = bodyShingles(body, dup.shingleSize ?? 5, dup);
-      const counts = new Map();
-      for (const shingle of shingles) {
-        for (const idx of byShingle.get(shingle) ?? []) {
-          counts.set(idx, (counts.get(idx) ?? 0) + 1);
-        }
-      }
-      const ranked = [...counts.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, maxComparisons)
-        .map(([idx]) => items[idx]);
-      candidates.push(...ranked);
-    }
+    const candidates = dup.enabled === false
+      ? [] : findSimilarCandidates(doc, index, { duplicateContent: dup });
     results.push(evaluateDocument(doc, { ...options, lexicon, similarCandidates: candidates }));
   }
 
@@ -308,10 +293,13 @@ export function evaluateQualityGate(documents, options = {}) {
     failed: results.filter((r) => !r.passed).length,
     findings,
     results,
-    summary: { counts, verdicts: {
-      pass: results.filter((r) => r.verdict === 'pass').length,
-      review: results.filter((r) => r.verdict === 'review').length,
-      reject: results.filter((r) => r.verdict === 'reject').length,
-    } },
+    summary: {
+      counts,
+      verdicts: {
+        pass: results.filter((r) => r.verdict === 'pass').length,
+        review: results.filter((r) => r.verdict === 'review').length,
+        reject: results.filter((r) => r.verdict === 'reject').length,
+      },
+    },
   };
 }

@@ -15,12 +15,19 @@ const PRIORITY_ORDER = { P1: 0, P2: 1, P3: 2 };
 export function assignPriority(findingCodes, score, reviewConfig = {}) {
   const rules = reviewConfig.priorityRules ?? {};
   const codes = new Set(Array.isArray(findingCodes) ? findingCodes : []);
+  const numericScore = Number.isFinite(score) ? score : 0;
   for (const priority of ['P1', 'P2']) {
     const rule = rules[priority];
     if (!rule) continue;
-    const codeMatch = (rule.codes ?? []).some((code) => codes.has(code));
-    const scoreMatch = Number.isFinite(rule.minScore) && score >= rule.minScore;
-    if (codeMatch || scoreMatch) return priority;
+    const hasCodes = Array.isArray(rule.codes) && rule.codes.length > 0;
+    const hasScore = Number.isFinite(rule.minScore);
+    const codeMatch = hasCodes && rule.codes.some((code) => codes.has(code));
+    const scoreMatch = hasScore && numericScore >= rule.minScore;
+    if (hasCodes && hasScore) {
+      if (codeMatch && scoreMatch) return priority;
+    } else if (codeMatch || scoreMatch) {
+      return priority;
+    }
   }
   return reviewConfig.defaultPriority ?? 'P3';
 }
@@ -32,7 +39,8 @@ export function buildReviewQueue(classifications, gateResults, options = {}) {
   const reviewCfg = (options.lexicon ?? loadLexicon()).review;
   const gateById = new Map(gateResults.map((r) => [r.id, r]));
   const classificationById = new Map(classifications.map((c) => [c.id, c]));
-  const allIds = [...new Set([...classificationById.keys(), ...gateById.keys()])].sort((a, b) => a.localeCompare(b, 'en'));
+  const allIds = [...new Set([...classificationById.keys(), ...gateById.keys()])]
+    .sort((a, b) => String(a).localeCompare(String(b), 'en'));
   const items = [];
 
   for (const id of allIds) {
@@ -45,13 +53,17 @@ export function buildReviewQueue(classifications, gateResults, options = {}) {
       || (classification?.risk_level && classification.risk_level !== 'low');
     if (!flagged) continue;
     const priority = assignPriority(codes, score, reviewCfg);
+    const riskLevel = mergeRiskLevel(
+      gate?.verdict === 'reject' ? 'high' : (classification?.risk_level ?? 'low'),
+      classification?.risk_level ?? 'low',
+    );
     items.push({
       id,
       relative_path: gate?.relative_path ?? classification?.relative_path ?? '',
       title: classification?.title ?? '',
       priority,
       score,
-      risk_level: mergeRiskLevel(classification?.risk_level ?? 'low', gate?.verdict === 'reject' ? 'high' : classification?.risk_level),
+      risk_level: riskLevel,
       labels: classification?.labels ?? [],
       categories: (classification?.categories ?? []).map((c) => c.id),
       keywords: classification?.keywords ?? [],
@@ -62,9 +74,9 @@ export function buildReviewQueue(classifications, gateResults, options = {}) {
     });
   }
 
-  items.sort((a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
+  items.sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9)
     || b.score - a.score
-    || a.id.localeCompare(b.id, 'en'));
+    || String(a.id).localeCompare(String(b.id), 'en'));
   const maxItems = Number.isInteger(reviewCfg.maxItems) && reviewCfg.maxItems > 0 ? reviewCfg.maxItems : 500;
   return {
     schemaVersion: 1,
