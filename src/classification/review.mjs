@@ -122,9 +122,9 @@ export function formatReviewMarkdown(queue, summary = summarizeReviewQueue(queue
     '| --- | --- | --- | ---: | --- | --- | --- |',
   ];
   for (const item of queue.items) {
-    const labels = item.labels.join('/') || '-';
-    const codes = item.gate_codes.join(', ') || '-';
-    const reason = item.reason.replace(/\|/g, '\\|').slice(0, 120);
+    const labels = (item.labels ?? []).join('/') || '-';
+    const codes = (item.gate_codes ?? []).join(', ') || '-';
+    const reason = String(item.reason ?? '').replace(/\|/g, '\\|').slice(0, 120) || '-';
     lines.push(`| ${item.priority} | ${item.id} | ${item.risk_level} | ${item.score} | ${labels} | ${codes} | ${reason} |`);
   }
   return `${lines.join('\n')}\n`;

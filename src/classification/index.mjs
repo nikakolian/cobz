@@ -27,6 +27,7 @@ export {
   evaluateQualityGate,
   extractTitle,
   extractBody,
+  findSimilarCandidates,
   fingerprintBody,
   normalizeForComparison,
   shingleJaccard,

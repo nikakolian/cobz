@@ -21,6 +21,7 @@ function uniqueStrings(values) {
   return [...new Set(values.filter((v) => typeof v === 'string' && v.length > 0))];
 }
 
+/** Collect deterministic, bounded evidence for one category from normalized text. */
 function collectEvidence(text, category, maxEvidence) {
   const found = [];
   const seen = new Set();
@@ -52,6 +53,7 @@ export function createRuleEngine(lexicon = loadLexicon()) {
   const categories = compileCategories(cfg);
   const normalization = cfg.normalization ?? {};
   const limits = cfg.classification ?? {};
+  const maxLabels = Number.isInteger(limits.maxLabels) && limits.maxLabels > 0 ? limits.maxLabels : 6;
   const maxEvidencePerCategory = Number.isInteger(limits.maxEvidencePerCategory) && limits.maxEvidencePerCategory > 0
     ? limits.maxEvidencePerCategory : 5;
   const maxEvidenceTotal = Number.isInteger(limits.maxEvidenceTotal) && limits.maxEvidenceTotal > 0
@@ -60,7 +62,7 @@ export function createRuleEngine(lexicon = loadLexicon()) {
   const reviewScoreThreshold = Number.isFinite(limits.reviewScoreThreshold) ? limits.reviewScoreThreshold : 8;
   const reviewCategories = uniqueStrings(limits.reviewCategories ?? HIGH_RISK_CATEGORIES);
 
-  function classifyText(text, options = {}) {
+  function classifyText(text) {
     if (typeof text !== 'string') throw new TypeError('text must be a string');
     const normalized = normalizeText(text, normalization);
     const matchedCategories = [];
@@ -95,7 +97,7 @@ export function createRuleEngine(lexicon = loadLexicon()) {
       || matchedCategories.some((c) => reviewCategories.includes(c.id) && c.severity === 'high');
 
     return {
-      labels: labels.slice(0, Number.isInteger(limits.maxLabels) ? limits.maxLabels : labels.length),
+      labels: labels.slice(0, maxLabels),
       categories: matchedCategories,
       evidence,
       keywords,
@@ -105,7 +107,7 @@ export function createRuleEngine(lexicon = loadLexicon()) {
     };
   }
 
-  /** Classify a parsed document (title + body), keeping document identity intact. */
+  /** Classify a parsed document (title + body) and merge with front matter risk. */
   function classifyDocument(doc, options = {}) {
     if (!doc || typeof doc !== 'object') throw new TypeError('document must be an object');
     const id = typeof doc.id === 'string' ? doc.id : null;
@@ -116,12 +118,19 @@ export function createRuleEngine(lexicon = loadLexicon()) {
     const body = typeof doc.body === 'string' ? doc.body
       : (typeof doc.cleanedBody === 'string' ? doc.cleanedBody : '');
     const parts = [options.includeTitle === false ? '' : title, body].filter(Boolean);
-    const result = classifyText(parts.join('\n'), options);
+    const result = classifyText(parts.join('\n'));
+    const frontMatterLevel = typeof doc.risk_level === 'string' ? doc.risk_level
+      : (typeof doc.metadata?.risk_level === 'string' ? doc.metadata.risk_level : null);
+    const mergedLevel = mergeRiskLevel(frontMatterLevel, result.risk_level);
     return {
       id,
       relative_path: relativePath,
       title,
       ...result,
+      front_matter_risk_level: frontMatterLevel,
+      rule_risk_level: result.risk_level,
+      risk_level: mergedLevel,
+      needs_review: result.needs_review || mergedLevel === 'high',
     };
   }
 
@@ -135,7 +144,7 @@ export function createRuleEngine(lexicon = loadLexicon()) {
 
 /** Convenience one-shot classification using the default lexicon. */
 export function classifyText(text, options = {}) {
-  return createRuleEngine(options.lexicon ?? loadLexicon()).classifyText(text, options);
+  return createRuleEngine(options.lexicon ?? loadLexicon()).classifyText(text);
 }
 
 /** Convenience one-shot document classification using the default lexicon. */
@@ -146,7 +155,7 @@ export function classifyDocument(doc, options = {}) {
 /** Merge rule-engine risk level with existing front matter risk without downgrading. */
 export function mergeRiskLevel(frontMatterLevel, ruleLevel) {
   const rank = { low: 0, medium: 1, high: 2 };
-  const a = rank[frontMatterLevel] ?? 0;
-  const b = rank[ruleLevel] ?? 0;
+  const a = rank[String(frontMatterLevel ?? '').toLowerCase()] ?? 0;
+  const b = rank[String(ruleLevel ?? '').toLowerCase()] ?? 0;
   return RISK_LEVELS[a >= b ? a : b];
 }
