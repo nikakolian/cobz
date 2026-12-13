@@ -27,6 +27,7 @@ const ID_PATTERN = /^doc-[0-9a-f]{12}$/;
 const SHA_PATTERN = /^[0-9a-f]{64}$/;
 const YEAR_PATTERN = /^(19|20)\d{2}$/;
 const FORBIDDEN_SEGMENTS = new Set(['.', '..', '']);
+const SAFE_TARGET_ROOT_PATTERN = /^(?:\.|[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*)$/;
 
 /** Normalize a filename so invisible BOM/PUA/control characters cannot split identity. */
 export function normalizeFilename(name) {
