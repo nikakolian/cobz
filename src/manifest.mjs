@@ -214,9 +214,8 @@ export function validateManifest(manifest) {
     } else {
       ids.add(doc.id);
     }
-    if (typeof doc.originalName !== 'string' || doc.originalName.length === 0
-        || doc.originalName !== doc.originalName.trim()) {
-      errors.push(`${prefix}.originalName must be a non-empty trimmed string`);
+    if (typeof doc.originalName !== 'string' || doc.originalName.length === 0) {
+      errors.push(`${prefix}.originalName must be a non-empty string`);
     } else if (names.has(doc.originalName)) {
       errors.push(`${prefix}.originalName duplicates ${doc.originalName}`);
     } else {
