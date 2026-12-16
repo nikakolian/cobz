@@ -307,7 +307,7 @@ export function findByOriginalName(manifest, originalName) {
 }
 
 function buildRollbackSteps(documents, targetRoot = '.') {
-  if (typeof targetRoot !== 'string' || !isSafeRelativePath(targetRoot)) {
+  if (typeof targetRoot !== 'string' || !SAFE_TARGET_ROOT_PATTERN.test(targetRoot)) {
     throw new Error(`unsafe rollback targetRoot: ${String(targetRoot)}`);
   }
   return documents.map((doc) => ({
