@@ -94,7 +94,7 @@ export function buildNormalizationPlan(root, options = {}) {
       continue;
     }
     const raw = readDocumentText(root, doc.relativePath);
-    const { metadata: existing } = parseFrontMatter(raw);
+    const { metadata: existing, body } = parseFrontMatter(raw);
     if (existing) {
       const errors = validateFrontMatter(existing, schema);
       if (errors.length > 0) {
@@ -105,7 +105,7 @@ export function buildNormalizationPlan(root, options = {}) {
         problems.push(`${doc.relativePath}: source_sha256 does not match manifest sha256`);
         continue;
       }
-      if (cleanMarkdown(raw) !== raw) {
+      if (cleanMarkdown(body) !== body) {
         problems.push(`${doc.relativePath}: body contains dirt after front matter`);
         continue;
       }
