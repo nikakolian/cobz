@@ -121,7 +121,7 @@ test('formatFrontMatter and parseFrontMatter round-trip arrays and strings', () 
   const block = formatFrontMatter(fm);
   assert.ok(block.startsWith('---\n'));
   assert.ok(block.endsWith('---\n'));
-  const parsed = parseFrontMatter(`${block}\n正文\n`);
+  const parsed = parseFrontMatter(`${block}正文\n`);
   assert.deepEqual(parsed.metadata, fm);
   assert.equal(parsed.body, '正文\n');
   const { metadata, body } = parseFrontMatter('没有 front matter\n');
