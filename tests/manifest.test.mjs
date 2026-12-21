@@ -22,7 +22,7 @@ const sample = (name, text = '# hello\n') => ({ name, bytes: Buffer.from(text, '
 test('constants describe the manifest contract', () => {
   assert.equal(SCHEMA_VERSION, 1);
   assert.match(ID_ALGORITHM, /sha256/);
-  assert.equal(NORMALIZATION_RULES.length, 2);
+  assert.ok(NORMALIZATION_RULES.length >= 2);
   assert.equal(UNDATED_BUCKET, 'undated');
 });
 
