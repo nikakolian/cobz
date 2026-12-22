@@ -125,7 +125,7 @@ test('migration refuses to overwrite a differing archived file', () => withWorks
   const doc = manifest.documents[0];
   fs.writeFileSync(path.join(root, doc.relativePath), 'DIFFERENT');
   write(root, doc.originalName, 'A-UPDATED');
-  assert.throws(() => applyMigration(root), /refusing to overwrite differing archive/);
+  assert.throws(() => applyMigration(root), /checksum mismatch/);
 }));
 
 test('readManifest rejects corrupted manifest', () => withWorkspace((root) => {
