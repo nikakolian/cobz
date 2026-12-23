@@ -87,7 +87,20 @@ export function buildNormalizationPlan(root, options = {}) {
 
   const plan = [];
   const problems = [];
-  for (const doc of selected) {
+  // Default execution order: only untouched documents need normalization.
+  // An explicit --file or --limit targets the corresponding prefix of that worklist.
+  const needsWork = typeof options.limit === 'number'
+    ? selected
+    : selected.filter((doc) => {
+      if (typeof options.file === 'string') return doc.relativePath === options.file;
+      const target = resolveDocumentPath(root, doc.relativePath);
+      if (!isFile(target)) return true;
+      const raw = readDocumentText(root, doc.relativePath);
+      const { metadata, body } = parseFrontMatter(raw);
+      if (!metadata) return true;
+      return cleanMarkdown(body) !== body;
+    });
+  for (const doc of needsWork) {
     const target = resolveDocumentPath(root, doc.relativePath);
     if (!isFile(target)) {
       problems.push(`missing: ${doc.relativePath}`);
@@ -125,7 +138,7 @@ export function buildNormalizationPlan(root, options = {}) {
       problems.push(`${doc.relativePath}: ${error.message}`);
     }
   }
-  return { plan, problems, total: selected.length };
+  return { plan, problems, total: needsWork.length };
 }
 
 /** Apply (or dry-run) front matter normalization to selected documents. */
